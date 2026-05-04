@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mesin Tik Digital</title>
+    <link rel="manifest" href="manifest.json">
+    <style>
+        :root {
+            --bg-dark: #2b2b2b;
+            --panel-grad: linear-gradient(180deg, #3a3a3a 0%, #1f1f1f 100%);
+            --btn-grad: linear-gradient(180deg, #5c5c5c 0%, #363636 100%);
+            --btn-active: linear-gradient(180deg, #2a2a2a 0%, #444 100%);
+            --text-light: #e0e0e0;
+        }
+        body {
+            margin: 0; display: flex; height: 100vh;
+            background-color: var(--bg-dark); color: var(--text-light);
+            font-family: 'Courier New', Courier, monospace;
+        }
+        .sidebar {
+            width: 280px; background: var(--panel-grad);
+            border-right: 2px solid #111; display: flex; flex-direction: column;
+            box-shadow: inset -1px 0 5px rgba(255,255,255,0.05);
+        }
+        .header {
+            padding: 15px; border-bottom: 2px solid #111;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.3); text-align: center;
+            font-weight: bold; letter-spacing: 1px;
+        }
+        .btn {
+            background: var(--btn-grad); border: 1px solid #111;
+            border-radius: 4px; color: white; padding: 8px 12px;
+            cursor: pointer; font-family: inherit; font-size: 14px;
+            box-shadow: inset 0 1px 1px rgba(255,255,255,0.2), 0 2px 4px rgba(0,0,0,0.5);
+            text-shadow: 0 -1px 0 #000; margin: 10px; transition: all 0.1s;
+        }
+        .btn:active {
+            background: var(--btn-active);
+            box-shadow: inset 0 2px 5px rgba(0,0,0,0.8); transform: translateY(1px);
+        }
+        .folder-list {
+            flex-grow: 1; overflow-y: auto; padding: 10px 0;
+        }
+        .folder-item {
+            padding: 10px 15px; border-bottom: 1px solid #222;
+        }
+        .folder-item.active {
+            background: rgba(0, 0, 0, 0.3); border-left: 4px solid #777;
+        }
+        .folder-header, .chapter-item {
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .item-title {
+            flex-grow: 1; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .actions {
+            display: flex; gap: 8px; opacity: 0.6; font-size: 12px;
+        }
+        .actions span { cursor: pointer; transition: 0.2s; }
+        .actions span:hover { opacity: 1; transform: scale(1.2); }
+        .chapter-list {
+            padding-left: 20px; font-size: 0.9em; display: none; margin-top: 5px;
+        }
+        .folder-item.active .chapter-list { display: block; }
+        .chapter-item {
+            padding: 5px 0; color: #aaa;
+        }
+        .chapter-item .item-title:hover, .chapter-item.active-chap .item-title { color: #fff; }
+        .main-editor {
+            flex-grow: 1; display: flex; flex-direction: column; padding: 20px;
+        }
+        .editor-header {
+            display: flex; justify-content: space-between; margin-bottom: 10px; align-items: center;
+        }
+        textarea {
+            flex-grow: 1; background: #1a1a1a; color: #ddd;
+            border: 2px solid #444; border-bottom-color: #777; border-right-color: #777;
+            box-shadow: inset 0 4px 10px rgba(0,0,0,0.8);
+            padding: 20px; font-size: 16px; line-height: 1.6;
+            resize: none; outline: none; border-radius: 4px;
+        }
+        .word-count { font-size: 12px; color: #888; text-align: right; margin-top: 5px; }
+    </style>
+</head>
+<body>
+
+    <div class="sidebar">
+        <div class="header">PROYEK NOVEL</div>
+        <button class="btn" onclick="addProject()">+ Judul Baru</button>
+        <div class="folder-list" id="folderList"></div>
+    </div>
+
+    <div class="main-editor">
+        <div class="editor-header">
+            <h2 id="currentTitle" style="margin:0; font-size: 18px;">Pilih atau Buat Judul</h2>
+            <button class="btn" onclick="addChapter()" id="addChapBtn" style="display:none; margin:0;">+ Bab Baru</button>
+        </div>
+        <textarea id="editor" placeholder="Mulai mengetik di sini..." disabled></textarea>
+        <div class="word-count" id="wordCount">0 kata</div>
+    </div>
+
+    <script>
+        let db = JSON.parse(localStorage.getItem('novelDB')) || {};
+        let activeProject = null;
+        let activeChapter = null;
+
+        const folderList = document.getElementById('folderList');
+        const editor = document.getElementById('editor');
+        const currentTitle = document.getElementById('currentTitle');
+        const addChapBtn = document.getElementById('addChapBtn');
+        const wordCount = document.getElementById('wordCount');
+
+        function saveDB() {
+            localStorage.setItem('novelDB', JSON.stringify(db));
+            renderFolders();
+        }
+
+        // --- FUNGSI TAMBAH ---
+        function addProject() {
+            const title = prompt("Masukkan Judul Novel Baru:");
+            if (title && !db[title]) {
+                db[title] = { "Bab 1": "" };
+                saveDB();
+            } else if (db[title]) {
+                alert("Judul sudah ada!");
+            }
+        }
+
+        function addChapter() {
+            if (!activeProject) return;
+            const chap = prompt("Masukkan Nama Bab (cth: Bab 2):");
+            if (chap && !db[activeProject][chap]) {
+                db[activeProject][chap] = "";
+                saveDB();
+            } else if (db[activeProject][chap]) {
+                alert("Bab sudah ada!");
+            }
+        }
+
+        // --- FUNGSI RENAME & DELETE ---
+        function renameProject(e, oldProj) {
+            e.stopPropagation();
+            const newProj = prompt("Ganti nama judul:", oldProj);
+            if (newProj && newProj !== oldProj && !db[newProj]) {
+                db[newProj] = db[oldProj];
+                delete db[oldProj];
+                if (activeProject === oldProj) activeProject = newProj;
+                saveDB();
+                loadEditor();
+            }
+        }
+
+        function deleteProject(e, proj) {
+            e.stopPropagation();
+            if (confirm(`Yakin ingin menghapus seluruh proyek "${proj}"? Ini tidak bisa dikembalikan.`)) {
+                delete db[proj];
+                if (activeProject === proj) {
+                    activeProject = null; activeChapter = null;
+                    resetEditor();
+                }
+                saveDB();
+            }
+        }
+
+        function renameChapter(e, proj, oldChap) {
+            e.stopPropagation();
+            const newChap = prompt(`Ganti nama "${oldChap}":`, oldChap);
+            if (newChap && newChap !== oldChap && !db[proj][newChap]) {
+                db[proj][newChap] = db[proj][oldChap];
+                delete db[proj][oldChap];
+                if (activeChapter === oldChap && activeProject === proj) activeChapter = newChap;
+                saveDB();
+                loadEditor();
+            }
+        }
+
+        function deleteChapter(e, proj, chap) {
+            e.stopPropagation();
+            if (confirm(`Yakin ingin menghapus "${chap}"?`)) {
+                delete db[proj][chap];
+                if (activeChapter === chap && activeProject === proj) {
+                    activeChapter = null;
+                    resetEditor();
+                    currentTitle.innerText = `${activeProject} - (Pilih Bab)`;
+                }
+                saveDB();
+            }
+        }
+
+        // --- FUNGSI NAVIGASI & EDITOR ---
+        function selectProject(proj) {
+            activeProject = proj;
+            activeChapter = Object.keys(db[proj])[0] || null; 
+            addChapBtn.style.display = 'block';
+            renderFolders();
+            loadEditor();
+        }
+
+        function selectChapter(proj, chap) {
+            activeProject = proj;
+            activeChapter = chap;
+            renderFolders();
+            loadEditor();
+        }
+
+        function loadEditor() {
+            if (activeProject && activeChapter) {
+                currentTitle.innerText = `${activeProject} - ${activeChapter}`;
+                editor.disabled = false;
+                editor.value = db[activeProject][activeChapter];
+                updateWordCount();
+            } else {
+                resetEditor();
+                if (activeProject) currentTitle.innerText = `${activeProject} - (Belum ada bab)`;
+            }
+        }
+
+        function resetEditor() {
+            editor.value = "";
+            editor.disabled = true;
+            currentTitle.innerText = "Pilih atau Buat Judul";
+            wordCount.innerText = "0 kata";
+            if (!activeProject) addChapBtn.style.display = 'none';
+        }
+
+        function renderFolders() {
+            folderList.innerHTML = '';
+            for (let proj in db) {
+                let div = document.createElement('div');
+                div.className = `folder-item ${proj === activeProject ? 'active' : ''}`;
+                
+                // Header Folder
+                let folderHeader = document.createElement('div');
+                folderHeader.className = 'folder-header';
+                folderHeader.innerHTML = `
+                    <div class="item-title" onclick="selectProject('${proj}')">📁 <strong>${proj}</strong></div>
+                    <div class="actions">
+                        <span onclick="renameProject(event, '${proj}')" title="Ganti Nama">✏️</span>
+                        <span onclick="deleteProject(event, '${proj}')" title="Hapus">🗑️</span>
+                    </div>
+                `;
+                div.appendChild(folderHeader);
+                
+                // Daftar Bab
+                let chapList = document.createElement('div');
+                chapList.className = 'chapter-list';
+                for (let chap in db[proj]) {
+                    let chapDiv = document.createElement('div');
+                    chapDiv.className = `chapter-item ${chap === activeChapter && proj === activeProject ? 'active-chap' : ''}`;
+                    chapDiv.innerHTML = `
+                        <div class="item-title" onclick="selectChapter('${proj}', '${chap}')">📄 ${chap}</div>
+                        <div class="actions">
+                            <span onclick="renameChapter(event, '${proj}', '${chap}')" title="Ganti Nama">✏️</span>
+                            <span onclick="deleteChapter(event, '${proj}', '${chap}')" title="Hapus">🗑️</span>
+                        </div>
+                    `;
+                    chapList.appendChild(chapDiv);
+                }
+                div.appendChild(chapList);
+                folderList.appendChild(div);
+            }
+        }
+
+        editor.addEventListener('input', () => {
+            if (activeProject && activeChapter) {
+                db[activeProject][activeChapter] = editor.value;
+                localStorage.setItem('novelDB', JSON.stringify(db));
+                updateWordCount();
+            }
+        });
+
+        function updateWordCount() {
+            const text = editor.value.trim();
+            const words = text === "" ? 0 : text.split(/\s+/).length;
+            wordCount.innerText = `${words} kata`;
+        }
+
+        renderFolders();
+
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('sw.js').catch(err => console.error("SW Gagal", err));
+        }
+    </script>
+</body>
+</html>
